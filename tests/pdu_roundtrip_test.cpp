@@ -948,7 +948,7 @@ void test_c_api_version()
 {
 #if defined(COMETTEXTEL_HAS_C_API)
     CHECK(ct_api_version() == CT_API_VERSION);
-    CHECK(CT_API_VERSION >= 4);
+    CHECK(CT_API_VERSION >= 5);
 #else
     CHECK(true);
 #endif
@@ -987,6 +987,93 @@ void test_demux_strips_indication_and_preserves_prompt()
     comettextel::GsmModem::demux_urcs(stream, reports);
     CHECK(reports.empty());
     CHECK(stream.find("+CMTI:") == std::string::npos);
+    CHECK(stream.find('>') != std::string::npos);
+}
+
+/**
+ * @brief Tests that demux parses +CMTI / +CDSI into indication outputs.
+ */
+void test_demux_parses_inbound_indications()
+{
+    std::string stream =
+        "\r\n+CMTI: \"SM\",3\r\n\r\n+CDSI: \"SR\",7\r\n\r\nOK\r\n";
+    comettextel::GsmModem::UrcDemuxOutput out;
+    comettextel::GsmModem::demux_urcs(stream, out);
+
+    CHECK(out.status_reports.empty());
+    CHECK(out.mt_messages.empty());
+    CHECK(out.indications.size() == 2);
+    CHECK(out.indications[0].kind ==
+          comettextel::InboundIndicationKind::MessageStored);
+    CHECK(out.indications[0].memory == "SM");
+    CHECK(out.indications[0].index == 3);
+    CHECK(out.indications[1].kind ==
+          comettextel::InboundIndicationKind::StatusReportStored);
+    CHECK(out.indications[1].memory == "SR");
+    CHECK(out.indications[1].index == 7);
+    CHECK(stream.find("+CMTI:") == std::string::npos);
+    CHECK(stream.find("+CDSI:") == std::string::npos);
+    CHECK(comettextel::GsmModem::classify_response(stream) ==
+          comettextel::ModemResponse::Ok);
+}
+
+/**
+ * @brief Tests that demux decodes +CMT SMS-DELIVER into mt_messages.
+ */
+void test_demux_decodes_cmt_mt_message()
+{
+    comettextel::Message submit;
+    submit.service_center = "886932000000";
+    submit.peer_address = "886912345678";
+    submit.coding = comettextel::DataCoding::Gsm7Bit;
+    submit.user_data = "Hi";
+
+    std::string submit_hex;
+    CHECK(!comettextel::PduCodec::encode(submit, submit_hex));
+
+    std::vector<std::uint8_t> bytes;
+    CHECK(!comettextel::PduCodec::hex_to_bytes(submit_hex, bytes));
+
+    std::size_t offset = 0;
+    const std::uint8_t smsc_len = bytes[offset++];
+    offset += smsc_len;
+
+    std::vector<std::uint8_t> deliver;
+    deliver.insert(deliver.end(), bytes.begin(),
+                   bytes.begin() + static_cast<std::ptrdiff_t>(1U + smsc_len));
+    deliver.push_back(0x04); // SMS-DELIVER
+    offset += 2;             // skip SUBMIT first octet + TP-MR
+
+    const std::uint8_t addr_digits = bytes[offset];
+    const std::size_t addr_octets = (static_cast<std::size_t>(addr_digits) + 1U) / 2U;
+    const std::size_t addr_block = 2U + addr_octets;
+    deliver.insert(deliver.end(), bytes.begin() + static_cast<std::ptrdiff_t>(offset),
+                   bytes.begin() + static_cast<std::ptrdiff_t>(offset + addr_block));
+    offset += addr_block;
+
+    deliver.push_back(bytes[offset++]); // PID
+    deliver.push_back(bytes[offset++]); // DCS
+
+    constexpr std::uint8_t kScts[7] = {0x21, 0x50, 0x70, 0x41, 0x80, 0x45, 0x23};
+    deliver.insert(deliver.end(), std::begin(kScts), std::end(kScts));
+    deliver.insert(deliver.end(), bytes.begin() + static_cast<std::ptrdiff_t>(offset),
+                   bytes.end());
+
+    const auto deliver_hex = comettextel::PduCodec::bytes_to_hex(deliver);
+    const auto tpdu_octets = deliver.size() - (1U + smsc_len);
+    std::string stream = "\r\n+CMT: " + std::to_string(tpdu_octets) + "\r\n" +
+                         deliver_hex + "\r\n>";
+
+    comettextel::GsmModem::UrcDemuxOutput out;
+    comettextel::GsmModem::demux_urcs(stream, out);
+
+    CHECK(out.status_reports.empty());
+    CHECK(out.indications.empty());
+    CHECK(out.mt_messages.size() == 1);
+    CHECK(out.mt_messages[0].peer_address == "886912345678");
+    CHECK(out.mt_messages[0].user_data == "Hi");
+    CHECK(!out.mt_messages[0].is_status_report);
+    CHECK(stream.find("+CMT:") == std::string::npos);
     CHECK(stream.find('>') != std::string::npos);
 }
 
@@ -1152,6 +1239,8 @@ int main()
     test_c_api_version();
     test_demux_status_report_urc();
     test_demux_strips_indication_and_preserves_prompt();
+    test_demux_parses_inbound_indications();
+    test_demux_decodes_cmt_mt_message();
     test_demux_leaves_incomplete_cds();
     test_c_api_submit_options();
     test_c_api_status_report();

@@ -26,6 +26,9 @@ namespace CometTextel.NET.Core.Native
         // Modem vendor profiles API version.
         internal const int ModemProfileApiVersion = 4;
 
+        // C ABI feature version that exports inbound / MT poll APIs.
+        internal const int InboundIndicationApiVersion = 5;
+
         /// <summary>
         /// Returns the native C ABI feature version.
         /// </summary>
@@ -214,6 +217,32 @@ namespace CometTextel.NET.Core.Native
         public static extern int ct_modem_poll_status_report(
             IntPtr modem,
             out CtStatusReport outReport,
+            int timeoutMs);
+
+        /// <summary>
+        /// Drains unsolicited modem input and returns one <c>+CMTI</c> / <c>+CDSI</c>.
+        /// </summary>
+        /// <param name="modem">The modem to poll.</param>
+        /// <param name="outIndication">The output indication.</param>
+        /// <param name="timeoutMs">The timeout in milliseconds.</param>
+        /// <returns>The error code.</returns>
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ct_modem_poll_inbound_indication(
+            IntPtr modem,
+            out CtInboundIndication outIndication,
+            int timeoutMs);
+
+        /// <summary>
+        /// Drains unsolicited modem input and returns one <c>+CMT</c> message.
+        /// </summary>
+        /// <param name="modem">The modem to poll.</param>
+        /// <param name="outMessage">The output message.</param>
+        /// <param name="timeoutMs">The timeout in milliseconds.</param>
+        /// <returns>The error code.</returns>
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ct_modem_poll_mt_message(
+            IntPtr modem,
+            out CtMessage outMessage,
             int timeoutMs);
 
         /// <summary>

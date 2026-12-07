@@ -287,6 +287,77 @@ namespace CometTextel.NET.Core
         }
 
         /// <summary>
+        /// Drains unsolicited modem input and returns one <c>+CMTI</c> / <c>+CDSI</c>.
+        /// </summary>
+        /// <param name="timeoutMs">Wait after an initial drain; 0 is non-blocking.</param>
+        /// <returns>The parsed storage indication.</returns>
+        public InboundIndication PollInboundIndication(int timeoutMs = 0)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            bool hasVersionExport = NativeMethods.TryGetApiVersion(out int apiVersion);
+            if (!hasVersionExport || apiVersion < NativeMethods.InboundIndicationApiVersion)
+            {
+                throw new CometTextelException(
+                    Enums.ErrUnsupported,
+                    $"native C ABI version {apiVersion} does not provide inbound indication polling");
+            }
+
+            int status;
+            CtInboundIndication native;
+            try
+            {
+                status = NativeMethods.ct_modem_poll_inbound_indication(
+                    _handle,
+                    out native,
+                    timeoutMs);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                throw new CometTextelException(
+                    Enums.ErrUnsupported,
+                    "native C ABI does not export ct_modem_poll_inbound_indication");
+            }
+
+            Pdu.EnsureOk(status);
+            return InboundIndication.FromNative(native);
+        }
+
+        /// <summary>
+        /// Drains unsolicited modem input and returns one <c>+CMT</c> message.
+        /// </summary>
+        /// <param name="timeoutMs">Wait after an initial drain; 0 is non-blocking.</param>
+        /// <returns>The decoded mobile-terminated message.</returns>
+        public SmsMessage PollMtMessage(int timeoutMs = 0)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            bool hasVersionExport = NativeMethods.TryGetApiVersion(out int apiVersion);
+            if (!hasVersionExport || apiVersion < NativeMethods.InboundIndicationApiVersion)
+            {
+                throw new CometTextelException(
+                    Enums.ErrUnsupported,
+                    $"native C ABI version {apiVersion} does not provide direct +CMT polling");
+            }
+
+            int status;
+            CtMessage native;
+            try
+            {
+                status = NativeMethods.ct_modem_poll_mt_message(_handle, out native, timeoutMs);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                throw new CometTextelException(
+                    Enums.ErrUnsupported,
+                    "native C ABI does not export ct_modem_poll_mt_message");
+            }
+
+            Pdu.EnsureOk(status);
+            return SmsMessage.FromNative(native);
+        }
+
+        /// <summary>
         /// Ensures the modem profile API is available.
         /// </summary>
         private static void EnsureModemProfileApi()

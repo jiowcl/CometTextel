@@ -79,6 +79,23 @@ public:
 }
 
 /**
+ * @brief Kind of single-line inbox / status-report storage indication URC.
+ */
+enum class InboundIndicationKind : std::uint8_t {
+    MessageStored = 0,      ///< @c +CMTI — new SMS stored in modem memory
+    StatusReportStored = 1  ///< @c +CDSI — SMS-STATUS-REPORT stored in memory
+};
+
+/**
+ * @brief Parsed @c +CMTI / @c +CDSI indication (memory name + index).
+ */
+struct InboundIndication {
+    InboundIndicationKind kind{InboundIndicationKind::MessageStored};
+    std::string memory; ///< Storage name, for example @c "SM" or @c "ME"
+    std::int16_t index{-1}; ///< Storage index from the indication line
+};
+
+/**
  * @brief Short message parameters shared by PDU encode and decode paths.
  */
 struct Message {

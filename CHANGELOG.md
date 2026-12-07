@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.0
+
+- Demux `+CMTI` / `+CDSI` into a pollable inbound-indication queue
+  (`GsmModem::poll_inbound_indication`, `pending_inbound_indications`).
+- Decode `+CMT` PDU blocks into a pollable MT message queue
+  (`GsmModem::poll_mt_message`, `pending_mt_messages`).
+- Extend `GsmModem::demux_urcs` with `UrcDemuxOutput` (status reports, MT
+  messages, indications); keep the status-report-only overload.
+- Fix `receive_example` to wait on demuxed inbound queues instead of scanning
+  stripped URC text for `+CMTI`.
+- C ABI v5: `ct_inbound_indication`, `ct_modem_poll_inbound_indication`,
+  `ct_modem_poll_mt_message`; synchronize Python / .NET / FreeBASIC / PureBasic.
+- Add demux / modem integration tests for inbound indication and MT delivery.
+
 ## 1.7.3
 
 - Profile Simcom / Quectel run best-effort `AT+CPMS` during

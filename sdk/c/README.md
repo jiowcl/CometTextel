@@ -74,7 +74,7 @@ Examples: Windows `COM3`, Linux `/dev/ttyUSB0`. The modem must speak AT commands
 | Area | Functions |
 |------|-----------|
 | Status | `ct_status_string` |
-| Modem | `ct_modem_create`, `ct_modem_destroy`, `ct_modem_open`, `ct_modem_send[_ex]`, `ct_modem_list`, `ct_modem_delete`, `ct_modem_poll_status_report`, `ct_modem_run_at_command`, `ct_modem_set_profile` (v4), `ct_modem_get_*_profile`, `ct_modem_get_identity` |
+| Modem | `ct_modem_create`, `ct_modem_destroy`, `ct_modem_open`, `ct_modem_send[_ex]`, `ct_modem_list`, `ct_modem_delete`, `ct_modem_poll_status_report`, `ct_modem_poll_inbound_indication` (v5), `ct_modem_poll_mt_message` (v5), `ct_modem_run_at_command`, `ct_modem_set_profile` (v4), `ct_modem_get_*_profile`, `ct_modem_get_identity` |
 | PDU | `ct_pdu_encode_submit[_ex]`, `ct_pdu_encode_submit_segments[_ex]`, `ct_pdu_decode`, `ct_pdu_decode_status_report` |
 
 All text fields are **UTF-8**. See `include/comettextel/c_api.h` for details.
@@ -96,9 +96,9 @@ The buffer is always NUL-terminated and truncated to `out_response_cap - 1`
 bytes when needed; truncation does not change the status code.
 
 **C ABI feature version:** call `ct_api_version()` (or check `CT_API_VERSION` in
-`c_api.h` when you compile against a matching header). CometTextel **1.7.2** ships
-`CT_API_VERSION` **4** (vendor modem profiles). Use a 1.7.2+ DLL with headers
-from the same release; older DLLs report lower versions and omit v4 exports.
+`c_api.h` when you compile against a matching header). CometTextel **1.8.0** ships
+`CT_API_VERSION` **5** (inbound `+CMTI` / `+CMT` poll). Use a 1.8.0+ DLL with headers
+from the same release; older DLLs report lower versions and omit v5 exports.
 
 `ct_modem_set_profile` (v4) selects Generic, Simcom, Quectel, or Auto **before**
 `ct_modem_open`. `ct_modem_get_resolved_profile` and `ct_modem_get_identity` read

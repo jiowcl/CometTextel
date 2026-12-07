@@ -523,7 +523,62 @@ int ct_modem_poll_status_report(ct_modem* modem,
     }
 
     fill_status_report(out, report);
-    
+
+    return CT_OK;
+}
+
+/**
+ * @brief Poll one inbound storage indication (@c +CMTI / @c +CDSI).
+ * @param modem The modem object.
+ * @param out Receives the indication.
+ * @param timeout_ms The timeout in milliseconds.
+ * @return The C API status code.
+ */
+int ct_modem_poll_inbound_indication(ct_modem* modem,
+                                     ct_inbound_indication* out,
+                                     int timeout_ms)
+{
+    if (modem == nullptr || out == nullptr) {
+        return CT_ERR_INVALID_ARGUMENT;
+    }
+
+    comettextel::InboundIndication indication;
+    const auto timeout = std::chrono::milliseconds(timeout_ms > 0 ? timeout_ms : 0);
+
+    if (const auto ec = modem->impl.poll_inbound_indication(indication, timeout); ec) {
+        return map_error(ec);
+    }
+
+    std::memset(out, 0, sizeof(*out));
+    out->kind = static_cast<int32_t>(indication.kind);
+    out->index = indication.index;
+    copy_field(out->memory, sizeof(out->memory), indication.memory);
+
+    return CT_OK;
+}
+
+/**
+ * @brief Poll one mobile-terminated @c +CMT message.
+ * @param modem The modem object.
+ * @param out Receives the decoded message.
+ * @param timeout_ms The timeout in milliseconds.
+ * @return The C API status code.
+ */
+int ct_modem_poll_mt_message(ct_modem* modem, ct_message* out, int timeout_ms)
+{
+    if (modem == nullptr || out == nullptr) {
+        return CT_ERR_INVALID_ARGUMENT;
+    }
+
+    comettextel::Message message;
+    const auto timeout = std::chrono::milliseconds(timeout_ms > 0 ? timeout_ms : 0);
+
+    if (const auto ec = modem->impl.poll_mt_message(message, timeout); ec) {
+        return map_error(ec);
+    }
+
+    fill_message(out, message);
+
     return CT_OK;
 }
 
@@ -743,7 +798,6 @@ int ct_pdu_encode_submit_segments_ex(const char* smsc,
     
     return CT_OK;
 }
-
 
 /**
  * @brief Decode a PDU message.

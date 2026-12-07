@@ -484,6 +484,117 @@ void test_push_rx_urc_without_command()
     CHECK(report.tp_status == 0x00);
 }
 
+/**
+ * @brief Tests that +CMTI pushed without a command is pollable.
+ */
+void test_push_rx_cmti_is_queued()
+{
+    comettextel::SerialPort port;
+    CHECK(!port.open_memory([](std::string_view cmd) -> std::string {
+        if (is_basic_at(cmd) || cmd.rfind("AT+CNMI=", 0) == 0) {
+            return ok_response();
+        }
+        return ok_response();
+    }));
+
+    comettextel::GsmModem modem(port);
+    CHECK(!modem.initialize());
+    CHECK(modem.pending_inbound_indications() == 0);
+
+    port.memory_push_rx("\r\n+CMTI: \"SM\",12\r\n");
+
+    comettextel::InboundIndication indication;
+    CHECK(!modem.poll_inbound_indication(indication, std::chrono::milliseconds(100)));
+    CHECK(indication.kind == comettextel::InboundIndicationKind::MessageStored);
+    CHECK(indication.memory == "SM");
+    CHECK(indication.index == 12);
+    CHECK(modem.pending_inbound_indications() == 0);
+}
+
+/**
+ * @brief Tests that +CMTI interleaved with OK still leaves command response intact.
+ */
+void test_cmti_interleaved_with_ok_is_queued()
+{
+    comettextel::SerialPort port;
+    CHECK(!port.open_memory([](std::string_view cmd) -> std::string {
+        if (is_basic_at(cmd) || cmd.rfind("AT+CNMI=", 0) == 0) {
+            return ok_response();
+        }
+        if (cmd.rfind("AT+CSQ", 0) == 0) {
+            return "\r\n+CMTI: \"ME\",2\r\n\r\n+CSQ: 20,0\r\n\r\nOK\r\n";
+        }
+        return ok_response();
+    }));
+
+    comettextel::GsmModem modem(port);
+    CHECK(!modem.initialize());
+
+    comettextel::ResponseBuffer response;
+    CHECK(!modem.run_at_command("AT+CSQ", response));
+    CHECK(response.data.find("+CSQ:") != std::string::npos);
+    CHECK(response.data.find("+CMTI:") == std::string::npos);
+    CHECK(modem.pending_inbound_indications() >= 1);
+
+    comettextel::InboundIndication indication;
+    CHECK(!modem.poll_inbound_indication(indication, std::chrono::milliseconds(0)));
+    CHECK(indication.memory == "ME");
+    CHECK(indication.index == 2);
+}
+
+/**
+ * @brief Tests empty inbound / MT poll queues time out without consuming other queues.
+ */
+void test_poll_inbound_queues_timeout_when_empty()
+{
+    comettextel::SerialPort port;
+    CHECK(!port.open_memory([](std::string_view cmd) -> std::string {
+        if (is_basic_at(cmd) || cmd.rfind("AT+CNMI=", 0) == 0) {
+            return ok_response();
+        }
+        return ok_response();
+    }));
+
+    comettextel::GsmModem modem(port);
+    CHECK(!modem.initialize());
+
+    comettextel::InboundIndication indication;
+    CHECK(modem.poll_inbound_indication(indication, std::chrono::milliseconds(0)) ==
+          comettextel::make_error_code(comettextel::Errc::Timeout));
+
+    comettextel::Message mt;
+    CHECK(modem.poll_mt_message(mt, std::chrono::milliseconds(0)) ==
+          comettextel::make_error_code(comettextel::Errc::Timeout));
+    CHECK(modem.pending_mt_messages() == 0);
+}
+
+#ifdef COMETTEXTEL_BUILD_C_API
+/**
+ * @brief Tests C ABI v5 inbound / MT poll argument and not-open contracts.
+ */
+void test_c_api_inbound_poll_contracts()
+{
+    CHECK(ct_api_version() >= 5);
+
+    ct_modem* modem = ct_modem_create();
+    CHECK(modem != nullptr);
+
+    ct_inbound_indication indication{};
+    CHECK(ct_modem_poll_inbound_indication(nullptr, &indication, 0) ==
+          CT_ERR_INVALID_ARGUMENT);
+    CHECK(ct_modem_poll_inbound_indication(modem, nullptr, 0) ==
+          CT_ERR_INVALID_ARGUMENT);
+    CHECK(ct_modem_poll_inbound_indication(modem, &indication, 0) == CT_ERR_NOT_OPEN);
+
+    ct_message message{};
+    CHECK(ct_modem_poll_mt_message(nullptr, &message, 0) == CT_ERR_INVALID_ARGUMENT);
+    CHECK(ct_modem_poll_mt_message(modem, nullptr, 0) == CT_ERR_INVALID_ARGUMENT);
+    CHECK(ct_modem_poll_mt_message(modem, &message, 0) == CT_ERR_NOT_OPEN);
+
+    ct_modem_destroy(modem);
+}
+#endif
+
 } // namespace
 
 /**
@@ -508,6 +619,12 @@ int main()
     test_simcom_profile_configures_cpms_and_cmgl4();
     test_generic_profile_skips_identity_queries();
     test_push_rx_urc_without_command();
+    test_push_rx_cmti_is_queued();
+    test_cmti_interleaved_with_ok_is_queued();
+    test_poll_inbound_queues_timeout_when_empty();
+#ifdef COMETTEXTEL_BUILD_C_API
+    test_c_api_inbound_poll_contracts();
+#endif
 
     if (g_failures != 0) {
         std::cerr << g_failures << " check(s) failed\n";

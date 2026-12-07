@@ -51,7 +51,9 @@ Submit APIs omit TP-VP and TP-SRR by default. Set `relativeValidityPeriod` to
 `Pdu.EncodeSubmit`, `Pdu.EncodeSubmitSegments`, and `GsmModem.Send`.
 This requests a report; use `GsmModem.PollStatusReport()` to drain `+CDS`
 URCs after a send with `requestStatusReport: true` (C ABI v3). Automatic
-callback-style delivery tracking is not provided.
+callback-style delivery tracking is not provided. For stored-inbox /
+direct-delivery URCs (native **1.8.0+**, C ABI v5), use
+`PollInboundIndication()` (`+CMTI` / `+CDSI`) and `PollMtMessage()` (`+CMT`).
 
 The C++ core exposes status-report decoding. In .NET use
 `Pdu.DecodeStatusReport()` to obtain `MessageReference`, `TpStatus`,

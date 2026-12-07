@@ -11,7 +11,12 @@ from __future__ import annotations
 
 from .errors import CometTextelError, Status
 from . import _lib
-from .modem import GsmModem
+from .modem import (
+    INBOUND_MESSAGE_STORED,
+    INBOUND_STATUS_REPORT_STORED,
+    GsmModem,
+    InboundIndication,
+)
 from .pdu import (
     DCS_8BIT,
     DCS_GSM7,
@@ -31,8 +36,11 @@ __all__ = [
     "DCS_GSM7",
     "DCS_8BIT",
     "DCS_UCS2",
+    "INBOUND_MESSAGE_STORED",
+    "INBOUND_STATUS_REPORT_STORED",
     "Message",
     "StatusReport",
+    "InboundIndication",
     "GsmModem",
     "decode",
     "decode_status_report",
@@ -42,6 +50,6 @@ __all__ = [
     "api_version",
 ]
 
-__version__ = "1.7.3"
+__version__ = "1.8.0"
 
 api_version = _lib.api_version

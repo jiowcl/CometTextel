@@ -44,6 +44,10 @@ Const CT_API_VERSION_LEGACY As Long = 1
 Const CT_API_VERSION_STATUS_REPORT As Long = 2
 Const CT_API_VERSION_MODEM_STATUS_REPORT As Long = 3
 Const CT_API_VERSION_MODEM_PROFILE As Long = 4
+Const CT_API_VERSION_INBOUND_INDICATION As Long = 5
+
+Const CT_INBOUND_MESSAGE_STORED As Long = 0
+Const CT_INBOUND_STATUS_REPORT_STORED As Long = 1
 
 Const CT_MODEM_PROFILE_GENERIC As Long = 0
 Const CT_MODEM_PROFILE_SIMCOM As Long = 1
@@ -73,6 +77,13 @@ Type CtStatusReport
 	recipient_address(0 To 31) As UByte
 	service_timestamp(0 To 31) As UByte
 	discharge_time(0 To 31) As UByte
+End Type
+
+' Inbound indication (+CMTI / +CDSI)
+Type CtInboundIndication
+	kind As Long
+	index As Long
+	memory(0 To 15) As UByte
 End Type
 
 Type CtStatusStringFn As Function CDecl (ByVal status As Long) As ZString Ptr
@@ -117,6 +128,16 @@ Type CtModemDeleteFn As Function CDecl ( _
 Type CtModemPollStatusReportFn As Function CDecl ( _
 	ByVal modem As Any Ptr, _
 	ByVal report As CtStatusReport Ptr, _
+	ByVal timeoutMs As Long _
+	) As Long
+Type CtModemPollInboundIndicationFn As Function CDecl ( _
+	ByVal modem As Any Ptr, _
+	ByVal indication As CtInboundIndication Ptr, _
+	ByVal timeoutMs As Long _
+	) As Long
+Type CtModemPollMtMessageFn As Function CDecl ( _
+	ByVal modem As Any Ptr, _
+	ByVal message As CtMessage Ptr, _
 	ByVal timeoutMs As Long _
 	) As Long
 Type CtModemRunAtCommandFn As Function CDecl ( _
@@ -206,6 +227,8 @@ Dim Shared ct_modem_send_ex As CtModemSendExFn = 0
 Dim Shared ct_modem_list As CtModemListFn = 0
 Dim Shared ct_modem_delete As CtModemDeleteFn = 0
 Dim Shared ct_modem_poll_status_report As CtModemPollStatusReportFn = 0
+Dim Shared ct_modem_poll_inbound_indication As CtModemPollInboundIndicationFn = 0
+Dim Shared ct_modem_poll_mt_message As CtModemPollMtMessageFn = 0
 Dim Shared ct_modem_run_at_command As CtModemRunAtCommandFn = 0
 Dim Shared ct_modem_set_profile As CtModemSetProfileFn = 0
 Dim Shared ct_modem_get_profile As CtModemGetProfileFn = 0
@@ -409,6 +432,10 @@ Function CtInit(ByRef dllPath As String = "comettextel.dll") As Long
 	ct_modem_get_resolved_profile = Cast(CtModemGetResolvedProfileFn, DyLibSymbol(CtLib, "ct_modem_get_resolved_profile"))
 	ct_modem_get_identity = Cast(CtModemGetIdentityFn, DyLibSymbol(CtLib, "ct_modem_get_identity"))
 
+	' Added in C ABI version 5.
+	ct_modem_poll_inbound_indication = Cast(CtModemPollInboundIndicationFn, DyLibSymbol(CtLib, "ct_modem_poll_inbound_indication"))
+	ct_modem_poll_mt_message = Cast(CtModemPollMtMessageFn, DyLibSymbol(CtLib, "ct_modem_poll_mt_message"))
+
 	ct_pdu_encode_submit = Cast(CtPduEncodeSubmitFn, CtBindExport("ct_pdu_encode_submit"))
 
 	If ct_pdu_encode_submit = 0 Then
@@ -461,6 +488,8 @@ Sub CtShutdown()
 	ct_modem_list = 0
 	ct_modem_delete = 0
 	ct_modem_poll_status_report = 0
+	ct_modem_poll_inbound_indication = 0
+	ct_modem_poll_mt_message = 0
 	ct_modem_run_at_command = 0
 	ct_modem_set_profile = 0
 	ct_modem_get_profile = 0
@@ -802,6 +831,52 @@ Function CtModemPollStatusReport( _
 
 	Clear *report, 0, SizeOf(CtStatusReport)
 	Return ct_modem_poll_status_report(modem, report, timeoutMs)
+End Function
+
+' <summary>
+' CtModemPollInboundIndication
+' </summary>
+' <param name="modem">Any Ptr</param>
+' <param name="indication">CtInboundIndication Ptr</param>
+' <param name="timeoutMs">Long</param>
+' <returns>Returns Long.</returns>
+Function CtModemPollInboundIndication( _
+	ByVal modem As Any Ptr, _
+	ByVal indication As CtInboundIndication Ptr, _
+	ByVal timeoutMs As Long = 0 _
+	) As Long
+
+	If CtLib = 0 OrElse modem = 0 Then Return CT_ERR_NOT_OPEN
+	If indication = 0 Then Return CT_ERR_INVALID_ARGUMENT
+	If CtApiVersion < CT_API_VERSION_INBOUND_INDICATION OrElse ct_modem_poll_inbound_indication = 0 Then
+		Return CT_ERR_UNSUPPORTED
+	End If
+
+	Clear *indication, 0, SizeOf(CtInboundIndication)
+	Return ct_modem_poll_inbound_indication(modem, indication, timeoutMs)
+End Function
+
+' <summary>
+' CtModemPollMtMessage
+' </summary>
+' <param name="modem">Any Ptr</param>
+' <param name="message">CtMessage Ptr</param>
+' <param name="timeoutMs">Long</param>
+' <returns>Returns Long.</returns>
+Function CtModemPollMtMessage( _
+	ByVal modem As Any Ptr, _
+	ByVal message As CtMessage Ptr, _
+	ByVal timeoutMs As Long = 0 _
+	) As Long
+
+	If CtLib = 0 OrElse modem = 0 Then Return CT_ERR_NOT_OPEN
+	If message = 0 Then Return CT_ERR_INVALID_ARGUMENT
+	If CtApiVersion < CT_API_VERSION_INBOUND_INDICATION OrElse ct_modem_poll_mt_message = 0 Then
+		Return CT_ERR_UNSUPPORTED
+	End If
+
+	Clear *message, 0, SizeOf(CtMessage)
+	Return ct_modem_poll_mt_message(modem, message, timeoutMs)
 End Function
 
 ' <summary>

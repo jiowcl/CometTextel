@@ -2,8 +2,9 @@
  * @file receive_example.cpp
  * @brief Reads the modem inbox and prints full message bodies.
  *
- * Optionally waits for unsolicited modem traffic (for example @c +CMTI) before
- * listing stored messages with @c AT+CMGL.
+ * Optionally waits for demuxed inbound URCs (@c +CMTI / @c +CDSI / @c +CMT)
+ * before listing stored messages with @c AT+CMGL. Direct @c +CMT deliveries are
+ * printed from the MT poll queue; storage indications trigger an inbox list.
  *
  * Usage:
  *   comettextel_receive_example <port> [wait_seconds]
@@ -41,25 +42,63 @@ int main(int argc, char* argv[])
         return 2;
     }
 
-    comettextel::ResponseBuffer notice;
+    bool list_stored_inbox = true;
     if (wait_seconds > 0) {
         std::cout << "Waiting up to " << wait_seconds
-                  << "s for modem notifications...\n";
+                  << "s for inbound URC notifications...\n";
         const auto deadline =
             std::chrono::steady_clock::now() + std::chrono::seconds(wait_seconds);
 
+        comettextel::ResponseBuffer drain;
+        bool saw_event = false;
         while (std::chrono::steady_clock::now() < deadline) {
-            const auto status = modem.poll_response(notice);
+            const auto status = modem.poll_response(drain);
             if (status == comettextel::ModemResponse::Error) {
-                std::cerr << "modem error while waiting:\n" << notice.data << '\n';
+                std::cerr << "modem error while waiting:\n" << drain.data << '\n';
                 return 3;
             }
-            if (notice.data.find("+CMTI") != std::string::npos) {
-                std::cout << "Detected +CMTI notification\n";
+            drain.data.clear();
+
+            if (modem.pending_inbound_indications() > 0 ||
+                modem.pending_mt_messages() > 0) {
+                saw_event = true;
                 break;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
+
+        if (!saw_event) {
+            std::cout << "No inbound URC within the wait window; listing stored inbox\n";
+        }
+    }
+
+    while (modem.pending_mt_messages() > 0) {
+        comettextel::Message mt;
+        if (const auto ec = modem.poll_mt_message(mt); ec) {
+            break;
+        }
+        std::cout << "Direct +CMT delivery:\n";
+        example::print_message_summary(mt, true);
+        // Direct TE delivery may still leave copies in storage; keep listing.
+        list_stored_inbox = true;
+    }
+
+    while (modem.pending_inbound_indications() > 0) {
+        comettextel::InboundIndication indication;
+        if (const auto ec = modem.poll_inbound_indication(indication); ec) {
+            break;
+        }
+        const char* kind =
+            indication.kind == comettextel::InboundIndicationKind::StatusReportStored
+                ? "+CDSI"
+                : "+CMTI";
+        std::cout << "Detected " << kind << " " << indication.memory << ","
+                  << indication.index << '\n';
+        list_stored_inbox = true;
+    }
+
+    if (!list_stored_inbox) {
+        return 0;
     }
 
     if (const auto ec = modem.request_message_list(); ec) {

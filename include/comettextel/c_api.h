@@ -47,7 +47,7 @@ enum ct_status {
 };
 
 /** @brief Current C ABI feature version. */
-#define CT_API_VERSION 4
+#define CT_API_VERSION 5
 
 /** @brief TP-DCS values. */
 enum ct_dcs {
@@ -101,6 +101,25 @@ typedef struct ct_status_report {
     char service_timestamp[32];
     char discharge_time[32];
 } ct_status_report;
+
+/**
+ * @brief Kind of @c +CMTI / @c +CDSI storage indication (C ABI v5).
+ */
+enum ct_inbound_indication_kind {
+    CT_INBOUND_MESSAGE_STORED = 0,       /**< @c +CMTI */
+    CT_INBOUND_STATUS_REPORT_STORED = 1  /**< @c +CDSI */
+};
+
+/**
+ * @brief Parsed inbox / status-report storage indication.
+ *
+ * This separate type keeps the existing @ref ct_message ABI unchanged.
+ */
+typedef struct ct_inbound_indication {
+    int32_t kind; /**< One of @ref ct_inbound_indication_kind. */
+    int32_t index;
+    char memory[16];
+} ct_inbound_indication;
 
 /**
  * @brief Returns the C ABI feature version.
@@ -242,6 +261,34 @@ CT_API int ct_modem_delete(ct_modem* modem, int index, int timeout_ms);
 CT_API int ct_modem_poll_status_report(ct_modem* modem,
                                        ct_status_report* out,
                                        int timeout_ms);
+
+/**
+ * @brief Drains unsolicited modem input and returns one @c +CMTI / @c +CDSI.
+ * @param modem The modem object.
+ * @param out Receives the parsed storage indication.
+ * @param timeout_ms Wait after an initial drain; 0 is non-blocking.
+ * @return CT_OK when an indication is returned; CT_ERR_TIMEOUT when none is
+ *         available; CT_ERR_NOT_OPEN when the modem is closed.
+ *
+ * @note Requires C ABI version 5.
+ */
+CT_API int ct_modem_poll_inbound_indication(ct_modem* modem,
+                                            ct_inbound_indication* out,
+                                            int timeout_ms);
+
+/**
+ * @brief Drains unsolicited modem input and returns one @c +CMT message.
+ * @param modem The modem object.
+ * @param out Receives the decoded mobile-terminated message.
+ * @param timeout_ms Wait after an initial drain; 0 is non-blocking.
+ * @return CT_OK when a message is returned; CT_ERR_TIMEOUT when none is
+ *         available; CT_ERR_NOT_OPEN when the modem is closed.
+ *
+ * @note Requires C ABI version 5.
+ */
+CT_API int ct_modem_poll_mt_message(ct_modem* modem,
+                                    ct_message* out,
+                                    int timeout_ms);
 
 /**
  * @brief Sends one AT command and waits for a final OK or ERROR.

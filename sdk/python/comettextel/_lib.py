@@ -53,6 +53,16 @@ class CtStatusReport(ctypes.Structure):
     ]
 
 
+class CtInboundIndication(ctypes.Structure):
+    """Structure representing a parsed +CMTI / +CDSI indication."""
+
+    _fields_ = [
+        ("kind", c_int32),
+        ("index", c_int32),
+        ("memory", c_char * 16),
+    ]
+
+
 _lib: Optional[ctypes.CDLL] = None
 
 
@@ -261,6 +271,17 @@ def load(path: Optional[str | Path] = None) -> ctypes.CDLL:
     if callable(poll_status):
         poll_status.argtypes = [c_void_p, POINTER(CtStatusReport), c_int]
         poll_status.restype = c_int
+
+    # Added in C ABI version 5.
+    poll_inbound = getattr(loaded, "ct_modem_poll_inbound_indication", None)
+    if callable(poll_inbound):
+        poll_inbound.argtypes = [c_void_p, POINTER(CtInboundIndication), c_int]
+        poll_inbound.restype = c_int
+
+    poll_mt = getattr(loaded, "ct_modem_poll_mt_message", None)
+    if callable(poll_mt):
+        poll_mt.argtypes = [c_void_p, POINTER(CtMessage), c_int]
+        poll_mt.restype = c_int
 
     run_at = getattr(loaded, "ct_modem_run_at_command", None)
     if callable(run_at):

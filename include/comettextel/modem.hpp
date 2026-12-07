@@ -31,9 +31,10 @@ namespace comettextel {
  * Owns no serial handle by default; callers pass an already-opened @ref SerialPort
  * or let @ref open_and_init create one.
  *
- * Unsolicited result codes (URCs) such as @c +CDS are demultiplexed out of
- * command responses into an internal Status Report queue. Public methods are
- * internally synchronized; overlapping calls from multiple threads serialize.
+ * Unsolicited result codes (URCs) such as @c +CDS, @c +CMT, @c +CMTI, and
+ * @c +CDSI are demultiplexed out of command responses into internal poll
+ * queues. Public methods are internally synchronized; overlapping calls from
+ * multiple threads serialize.
  */
 class COMETTEXTEL_API GsmModem {
 public:
@@ -196,13 +197,67 @@ public:
     [[nodiscard]] std::size_t pending_status_reports() const;
 
     /**
+     * @brief Drains the serial port and returns one queued @c +CMTI / @c +CDSI.
+     * @param out Receives the parsed storage indication.
+     * @param timeout Wait budget after an initial drain; @c 0 is non-blocking.
+     * @return Empty on success; @ref Errc::Timeout when none is available;
+     *         @ref Errc::NotOpen when the port is closed.
+     */
+    [[nodiscard]] std::error_code poll_inbound_indication(
+        InboundIndication& out,
+        std::chrono::milliseconds timeout = std::chrono::milliseconds(0));
+
+    /**
+     * @brief Number of parsed inbound indications waiting in the queue.
+     * @return Queued indication count (does not read the serial port).
+     */
+    [[nodiscard]] std::size_t pending_inbound_indications() const;
+
+    /**
+     * @brief Drains the serial port and returns one queued @c +CMT message.
+     * @param out Receives the decoded mobile-terminated message.
+     * @param timeout Wait budget after an initial drain; @c 0 is non-blocking.
+     * @return Empty on success; @ref Errc::Timeout when none is available;
+     *         @ref Errc::NotOpen when the port is closed.
+     */
+    [[nodiscard]] std::error_code poll_mt_message(
+        Message& out,
+        std::chrono::milliseconds timeout = std::chrono::milliseconds(0));
+
+    /**
+     * @brief Number of decoded @c +CMT messages waiting in the queue.
+     * @return Queued MT message count (does not read the serial port).
+     */
+    [[nodiscard]] std::size_t pending_mt_messages() const;
+
+    /**
+     * @brief Collected URC outputs from @ref demux_urcs.
+     */
+    struct UrcDemuxOutput {
+        std::vector<Message> status_reports; ///< Decoded @c +CDS reports
+        std::vector<Message> mt_messages; ///< Decoded @c +CMT messages
+        std::vector<InboundIndication> indications; ///< @c +CMTI / @c +CDSI
+    };
+
+    /**
+     * @brief Removes recognized URCs from @p stream into @p out.
+     * @param stream Mutable modem text; complete URC blocks are erased.
+     * @param out Receives decoded PDUs and parsed storage indications.
+     *
+     * Incomplete trailing URC fragments are left in @p stream. @c +CDS and
+     * @c +CMT PDU blocks are decoded when valid; @c +CMTI / @c +CDSI lines are
+     * parsed into @ref InboundIndication entries.
+     */
+    static void demux_urcs(std::string& stream, UrcDemuxOutput& out);
+
+    /**
      * @brief Removes recognized URCs from @p stream.
      * @param stream Mutable modem text; complete URC blocks are erased.
      * @param out_status_reports Receives decoded SMS-STATUS-REPORT messages.
      *
-     * Incomplete trailing URC fragments are left in @p stream. Single-line
-     * indications (@c +CMTI, @c +CDSI) and two-line @c +CMT blocks are stripped
-     * without decoding. @c +CDS PDU blocks are decoded when valid.
+     * Convenience overload that only surfaces @c +CDS reports. @c +CMT,
+     * @c +CMTI, and @c +CDSI are still stripped from @p stream; use the
+     * @ref UrcDemuxOutput overload to receive them.
      */
     static void demux_urcs(std::string& stream, std::vector<Message>& out_status_reports);
 
@@ -232,6 +287,8 @@ private:
     bool owns_port_{false};
     mutable std::recursive_mutex mutex_{};
     std::deque<Message> status_reports_{};
+    std::deque<Message> mt_messages_{};
+    std::deque<InboundIndication> inbound_indications_{};
     ModemProfileId profile_id_{ModemProfileId::Generic};
     ModemProfileId resolved_profile_id_{ModemProfileId::Generic};
     std::string modem_manufacturer_;
@@ -292,10 +349,20 @@ private:
     void configure_message_storage_unlocked();
 
     /**
-     * @brief Demux URCs from @p buffer into @ref status_reports_.
+     * @brief Demux URCs from @p buffer into the internal poll queues.
      * @param buffer Command-response accumulator.
      */
     void demux_into_queue(ResponseBuffer& buffer);
+
+    /**
+     * @brief Shared drain / wait helper for poll_* queue APIs (holds @ref mutex_).
+     * @tparam Item Queued value type.
+     */
+    template <typename Item>
+    [[nodiscard]] std::error_code poll_queue_item_unlocked(
+        std::deque<Item>& queue,
+        Item& out,
+        std::chrono::milliseconds timeout);
 
     /**
      * @brief @ref poll_response implementation (caller holds @ref mutex_).

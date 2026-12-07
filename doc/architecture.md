@@ -23,7 +23,7 @@ use a private include root (`src/`) so modules can include `pdu/detail/...` and
 | `src/modem.cpp` | `GsmModem` construction, `run_at_command`, `port()` |
 | `modem_init.cpp` | `open_and_init`, `initialize` (PDU mode + CNMI hook) |
 | `modem_at_io.cpp` | Serial read/write, OK/ERROR wait, CMGS `>` prompt |
-| `modem_urc.cpp` | URC demux, status-report queue, `poll_status_report` |
+| `modem_urc.cpp` | URC demux; status-report / MT / inbound-indication queues |
 | `modem_messages.cpp` | `AT+CMGS` / `AT+CMGL` / `AT+CMGD`, list parsing |
 | `modem_profiles.cpp` | Vendor profile table and `CGMI`/`CGMM` detection |
 | `detail/at_response.hpp` | Final-result classification |

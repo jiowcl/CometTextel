@@ -37,6 +37,10 @@ CompilerEndIf
 #CT_API_VERSION_STATUS_REPORT = 2
 #CT_API_VERSION_MODEM_STATUS_REPORT = 3
 #CT_API_VERSION_MODEM_PROFILE = 4
+#CT_API_VERSION_INBOUND_INDICATION = 5
+
+#CT_INBOUND_MESSAGE_STORED = 0
+#CT_INBOUND_STATUS_REPORT_STORED = 1
 
 #CT_MODEM_PROFILE_GENERIC = 0
 #CT_MODEM_PROFILE_SIMCOM = 1
@@ -67,6 +71,13 @@ Structure CtStatusReport Align #PB_Structure_AlignC
   discharge_time.a[32]
 EndStructure
 
+; Inbound indication (+CMTI / +CDSI)
+Structure CtInboundIndication Align #PB_Structure_AlignC
+  kind.l
+  index.l
+  memory.a[16]
+EndStructure
+
 PrototypeC.i Proto_ct_status_string(status.l)
 PrototypeC.l Proto_ct_api_version()
 PrototypeC.i Proto_ct_modem_create()
@@ -77,6 +88,8 @@ PrototypeC.l Proto_ct_modem_send_ex(*modem, *smsc, *destination, *text, dcs.l, r
 PrototypeC.l Proto_ct_modem_list(*modem, *outMessages, maxCount.l, *outCount, timeoutMs.l)
 PrototypeC.l Proto_ct_modem_delete(*modem, index.l, timeoutMs.l)
 PrototypeC.l Proto_ct_modem_poll_status_report(*modem, *out, timeoutMs.l)
+PrototypeC.l Proto_ct_modem_poll_inbound_indication(*modem, *out, timeoutMs.l)
+PrototypeC.l Proto_ct_modem_poll_mt_message(*modem, *out, timeoutMs.l)
 PrototypeC.l Proto_ct_modem_run_at_command(*modem, *command, *outResponse, outResponseCap.l, timeoutMs.l)
 PrototypeC.l Proto_ct_modem_set_profile(*modem, profile.l)
 PrototypeC.l Proto_ct_modem_get_profile(*modem, *out_profile)
@@ -111,6 +124,8 @@ Global ct_modem_send_ex.Proto_ct_modem_send_ex
 Global ct_modem_list.Proto_ct_modem_list
 Global ct_modem_delete.Proto_ct_modem_delete
 Global ct_modem_poll_status_report.Proto_ct_modem_poll_status_report
+Global ct_modem_poll_inbound_indication.Proto_ct_modem_poll_inbound_indication
+Global ct_modem_poll_mt_message.Proto_ct_modem_poll_mt_message
 Global ct_modem_run_at_command.Proto_ct_modem_run_at_command
 Global ct_modem_set_profile.Proto_ct_modem_set_profile
 Global ct_modem_get_profile.Proto_ct_modem_get_profile
@@ -268,6 +283,10 @@ Procedure.i CtInit(dllPath.s = "comettextel.dll")
   ct_modem_get_resolved_profile = GetProcAddress(CtLib, "ct_modem_get_resolved_profile")
   ct_modem_get_identity = GetProcAddress(CtLib, "ct_modem_get_identity")
 
+  ; Added in C ABI version 5.
+  ct_modem_poll_inbound_indication = GetProcAddress(CtLib, "ct_modem_poll_inbound_indication")
+  ct_modem_poll_mt_message = GetProcAddress(CtLib, "ct_modem_poll_mt_message")
+
   *fn = CtBindExport("ct_pdu_encode_submit")
 
   If *fn = 0
@@ -331,6 +350,8 @@ Procedure CtShutdown()
   ct_modem_list = 0
   ct_modem_delete = 0
   ct_modem_poll_status_report = 0
+  ct_modem_poll_inbound_indication = 0
+  ct_modem_poll_mt_message = 0
   ct_modem_run_at_command = 0
   ct_modem_set_profile = 0
   ct_modem_get_profile = 0
@@ -797,6 +818,54 @@ Procedure.l CtModemPollStatusReport(*modem, *out.CtStatusReport, timeoutMs.l = 0
 
   FillMemory(*out, SizeOf(CtStatusReport))
   ProcedureReturn ct_modem_poll_status_report(*modem, *out, timeoutMs)
+EndProcedure
+
+; <summary>
+; CtModemPollInboundIndication
+; </summary>
+; <param name="*modem">Pointer</param>
+; <param name="*out">inbound indication structure</param>
+; <param name="timeoutMs">long</param>
+; <returns>Returns long.</returns>
+Procedure.l CtModemPollInboundIndication(*modem, *out.CtInboundIndication, timeoutMs.l = 0)
+  If CtLib = 0 Or *modem = 0
+    ProcedureReturn #CT_ERR_NOT_OPEN
+  EndIf
+
+  If *out = 0
+    ProcedureReturn #CT_ERR_INVALID_ARGUMENT
+  EndIf
+
+  If CtApiVersion < #CT_API_VERSION_INBOUND_INDICATION Or ct_modem_poll_inbound_indication = 0
+    ProcedureReturn #CT_ERR_UNSUPPORTED
+  EndIf
+
+  FillMemory(*out, SizeOf(CtInboundIndication))
+  ProcedureReturn ct_modem_poll_inbound_indication(*modem, *out, timeoutMs)
+EndProcedure
+
+; <summary>
+; CtModemPollMtMessage
+; </summary>
+; <param name="*modem">Pointer</param>
+; <param name="*out">message structure</param>
+; <param name="timeoutMs">long</param>
+; <returns>Returns long.</returns>
+Procedure.l CtModemPollMtMessage(*modem, *out.CtMessage, timeoutMs.l = 0)
+  If CtLib = 0 Or *modem = 0
+    ProcedureReturn #CT_ERR_NOT_OPEN
+  EndIf
+
+  If *out = 0
+    ProcedureReturn #CT_ERR_INVALID_ARGUMENT
+  EndIf
+
+  If CtApiVersion < #CT_API_VERSION_INBOUND_INDICATION Or ct_modem_poll_mt_message = 0
+    ProcedureReturn #CT_ERR_UNSUPPORTED
+  EndIf
+
+  FillMemory(*out, SizeOf(CtMessage))
+  ProcedureReturn ct_modem_poll_mt_message(*modem, *out, timeoutMs)
 EndProcedure
 
 ; <summary>

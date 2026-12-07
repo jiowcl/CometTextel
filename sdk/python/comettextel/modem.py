@@ -20,6 +20,19 @@ MODEM_PROFILE_SIMCOM = 1
 MODEM_PROFILE_QUECTEL = 2
 MODEM_PROFILE_AUTO = 3
 
+INBOUND_MESSAGE_STORED = 0
+INBOUND_STATUS_REPORT_STORED = 1
+
+class InboundIndication:
+    """Parsed ``+CMTI`` / ``+CDSI`` storage indication."""
+
+    __slots__ = ("kind", "index", "memory")
+
+    def __init__(self, kind: int, index: int, memory: str) -> None:
+        self.kind = int(kind)
+        self.index = int(index)
+        self.memory = memory
+
 
 class GsmModem:
     """Context-managed wrapper around an opaque ``ct_modem`` handle."""
@@ -265,3 +278,53 @@ class GsmModem:
             service_timestamp=_c_z(out.service_timestamp),
             discharge_time=_c_z(out.discharge_time),
         )
+
+    def poll_inbound_indication(self, timeout_ms: int = 0) -> InboundIndication:
+        """Drain URC input and return one ``+CMTI`` / ``+CDSI`` if available.
+
+        ``timeout_ms=0`` is non-blocking after a single drain. Raises
+        ``CometTextelError`` with ``Status.TIMEOUT`` when none is queued, or
+        ``Status.UNSUPPORTED`` when the native library is older than C ABI v5.
+        """
+
+        lib = self._ensure_open()
+        poll = getattr(lib, "ct_modem_poll_inbound_indication", None)
+        if not callable(poll):
+            raise CometTextelError(
+                Status.UNSUPPORTED,
+                "ct_modem_poll_inbound_indication",
+                f"native C ABI version {_lib.api_version()} does not provide "
+                "inbound indication polling",
+            )
+
+        out = _lib.CtInboundIndication()
+        status = poll(self._handle, ctypes.byref(out), int(timeout_ms))
+        _check(status, "ct_modem_poll_inbound_indication")
+        return InboundIndication(
+            kind=int(out.kind),
+            index=int(out.index),
+            memory=_c_z(out.memory),
+        )
+
+    def poll_mt_message(self, timeout_ms: int = 0) -> Message:
+        """Drain URC input and return one ``+CMT`` message if available.
+
+        ``timeout_ms=0`` is non-blocking after a single drain. Raises
+        ``CometTextelError`` with ``Status.TIMEOUT`` when none is queued, or
+        ``Status.UNSUPPORTED`` when the native library is older than C ABI v5.
+        """
+
+        lib = self._ensure_open()
+        poll = getattr(lib, "ct_modem_poll_mt_message", None)
+        if not callable(poll):
+            raise CometTextelError(
+                Status.UNSUPPORTED,
+                "ct_modem_poll_mt_message",
+                f"native C ABI version {_lib.api_version()} does not provide "
+                "direct +CMT message polling",
+            )
+
+        out = _lib.CtMessage()
+        status = poll(self._handle, ctypes.byref(out), int(timeout_ms))
+        _check(status, "ct_modem_poll_mt_message")
+        return message_from_ct(out)
